@@ -8,7 +8,7 @@
     "start": "tsx src/server.ts",
     "build": "tsc -p tsconfig.json --noEmit",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "tsx test/boot.test.ts && tsx test/docx.test.ts && tsx test/backup.test.ts && tsx test/compile.test.ts && tsx test/ollama.test.ts && tsx test/analysis.test.ts && tsx test/style.test.ts && tsx test/blocks-text.test.ts && tsx test/activity.test.ts && tsx test/cast-reset.test.ts && tsx test/axis-order.test.ts && tsx test/dossier.test.ts && tsx test/suggestions.test.ts",
+    "test": "tsx test/boot.test.ts && tsx test/docx.test.ts && tsx test/backup.test.ts && tsx test/compile.test.ts && tsx test/ollama.test.ts && tsx test/analysis.test.ts && tsx test/style.test.ts && tsx test/blocks-text.test.ts && tsx test/activity.test.ts && tsx test/cast-reset.test.ts && tsx test/axis-order.test.ts && tsx test/dossier.test.ts && tsx test/suggestions.test.ts && tsx test/mcp.test.ts",
     "backfill:text": "tsx tools/backfill-content-text.ts",
     "doctor:reading": "tsx tools/reading-doctor.ts"
   },
@@ -19,6 +19,7 @@
     "@fastify/cors": "^10.0.1",
     "@fastify/multipart": "^9.0.1",
     "@fastify/static": "^10.1.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@node-rs/argon2": "^2.0.2",
     "dictionary-en": "^4.0.0",
     "docx": "^9.7.1",

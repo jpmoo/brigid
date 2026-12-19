@@ -2858,6 +2858,56 @@ mark.hit.active {
   opacity: 1;
 }
 
+/* --- Conversation access keys ----------------------------------------- */
+
+.key-copy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+
+.key-copy code {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: 13px;
+}
+
+.key-made p {
+  margin: 0 0 6px;
+}
+
+.key-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.key-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 6px 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.key-name {
+  font-size: 14px;
+}
+
+.key-meta {
+  font-size: 12px;
+  opacity: 0.75;
+}
+
 /* --- Writing prose ----------------------------------------------------- */
 
 :root {

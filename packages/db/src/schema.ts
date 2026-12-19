@@ -654,3 +654,22 @@ export const styleProfiles = pgTable("style_profiles", {
   corpusSignature: text("corpus_signature"),
   generatedAt: timestamp("generated_at", { withTimezone: true }),
 });
+
+/**
+ * A key for reaching a manuscript from outside the browser — the MCP endpoint.
+ * Hashed at rest, like a session; the prefix is only for telling keys apart.
+ * No work means every manuscript.
+ */
+export const apiKeys = pgTable("api_keys", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  tokenHash: text("token_hash").notNull().unique(),
+  tokenPrefix: text("token_prefix").notNull(),
+  workId: uuid("work_id").references(() => works.id, { onDelete: "cascade" }),
+  access: text("access").$type<"read" | "suggest" | "edit">().notNull(),
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});

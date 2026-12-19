@@ -221,6 +221,8 @@ export interface Block {
   formatBody: TemplateBody | null;
   formatTypography: Typography | null;
   options: BlockOptions | null;
+  /** When it last changed on the server, for noticing a change made elsewhere. */
+  updatedAt?: string;
 }
 
 export interface Template {
@@ -273,6 +275,20 @@ export type SetupDatabase =
   | ({ mode: "provision" } & ProvisionInput);
 
 // --- Endpoints ----------------------------------------------------------
+
+export type ApiKeyAccess = "read" | "suggest" | "edit";
+
+/** A key for the MCP endpoint, as the list shows it. The token itself is shown once, when made. */
+export interface ApiKey {
+  id: string;
+  name: string;
+  tokenPrefix: string;
+  workId: string | null;
+  workTitle: string | null;
+  access: ApiKeyAccess;
+  lastUsedAt: string | null;
+  createdAt: string;
+}
 
 export const api = {
   health: () => request<{ ok: boolean; database: boolean }>("/health"),
@@ -608,6 +624,11 @@ export const api = {
   addDictionaryWord: (word: string) => post<{ word: DictionaryWord }>("/spelling/words", { word }),
   deleteDictionaryWord: (id: string) =>
     request<{ ok: true }>(`/spelling/words/${id}`, { method: "DELETE" }),
+
+  listApiKeys: () => request<{ keys: ApiKey[] }>("/api-keys"),
+  createApiKey: (input: { name: string; workId: string | null; access: ApiKeyAccess }) =>
+    post<{ id: string; token: string }>("/api-keys", input),
+  deleteApiKey: (id: string) => request<{ ok: true }>(`/api-keys/${id}`, { method: "DELETE" }),
   getDictionary: () => request<{ aff: string; dic: string }>("/spelling/dictionary"),
 
   getDigest: (workId: string) =>

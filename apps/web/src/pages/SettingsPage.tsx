@@ -13,6 +13,7 @@ import { GoalsPane } from "./settings/GoalsPane.js";
 import { StatsPane } from "./settings/StatsPane.js";
 import { AiModelPane } from "./settings/AiModelPane.js";
 import { AiPane } from "./settings/AiPane.js";
+import { KeysPane } from "./settings/KeysPane.js";
 import { BrandHeading, BrandMark } from "../components/Brand.js";
 import { useAuth } from "../auth/AuthContext.js";
 import { ThemeToggle } from "../components/ThemeToggle.js";
@@ -22,6 +23,7 @@ const TABS = [
   { key: "spelling", label: "Spelling" },
   { key: "backup", label: "Backup" },
   { key: "account", label: "Account" },
+  { key: "access", label: "Conversation access" },
   { key: "ollama", label: "AI Model" },
 ] as const;
 
@@ -248,6 +250,8 @@ export function SettingsPage() {
             ) : null
           ) : tab === "account" ? (
             <PasswordFields />
+          ) : tab === "access" ? (
+            <KeysPane />
           ) : (
             <AiModelPane />
           )}

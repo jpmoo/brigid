@@ -25,6 +25,8 @@ import { setupRoutes } from "./setup/routes.js";
 import { spellingRoutes } from "./spelling/routes.js";
 import { templatesRoutes } from "./templates/routes.js";
 import { worksRoutes } from "./works/routes.js";
+import { apiKeyRoutes } from "./mcp/keys.js";
+import { mcpRoutes } from "./mcp/server.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const webDist = resolve(here, "..", "..", "web", "dist");
@@ -84,6 +86,8 @@ export async function buildApp(): Promise<FastifyInstance> {
       await scope.register(compileRoutes);
       await scope.register(ollamaRoutes);
       await scope.register(analysisRoutes);
+      await scope.register(apiKeyRoutes);
+      await scope.register(mcpRoutes);
     },
     { prefix: "/api" },
   );

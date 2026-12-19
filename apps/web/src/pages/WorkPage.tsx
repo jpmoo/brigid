@@ -354,6 +354,58 @@ export function WorkPage() {
   }, [id]);
 
   /**
+   * Sections changed somewhere else, picked up on coming back to the page.
+   *
+   * An assistant connected over MCP can suggest or make changes while this page
+   * sits in another tab. Without this, the page would go on showing the text as
+   * it was — and the next save from the editor would put that old text back
+   * over the change. So returning to the tab re-reads the sections, and keeps
+   * every one whose stored version hasn't moved exactly as it is, so nothing
+   * redraws that didn't change.
+   *
+   * Not while a section is open for writing: the editor holds its own copy of
+   * that prose, and swapping it out from under the caret would be worse than
+   * the problem.
+   */
+  const editingRef = useRef(false);
+  editingRef.current = editingProse !== null;
+  useEffect(() => {
+    let inFlight = false;
+    const refresh = async () => {
+      if (document.visibilityState !== "visible" || editingRef.current || inFlight) return;
+      inFlight = true;
+      try {
+        const { blocks: fresh } = await api.listBlocks(id);
+        if (editingRef.current) return;
+        setBlocks((current) => {
+          const held = new Map(current.map((b) => [b.id, b]));
+          let moved = fresh.length !== current.length;
+          const next = fresh.map((b) => {
+            const was = held.get(b.id);
+            if (was && was.updatedAt === b.updatedAt && was.sortKey === b.sortKey && was.parentId === b.parentId) {
+              return was;
+            }
+            moved = true;
+            return b;
+          });
+          return moved ? next : current;
+        });
+      } catch {
+        /* Offline for a moment; the next return will try again. */
+      } finally {
+        inFlight = false;
+      }
+    };
+    const onVisible = () => void refresh();
+    window.addEventListener("focus", onVisible);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("focus", onVisible);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [id]);
+
+  /**
    * Saves to one section, one after another.
    *
    * They were fire-and-forget, which was fine while the editor was the only
