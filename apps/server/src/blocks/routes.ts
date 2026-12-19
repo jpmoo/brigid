@@ -8,6 +8,7 @@ import { authenticate, requireUser } from "../auth/middleware.js";
 import { db } from "../db.js";
 import { extractText } from "./text.js";
 import { recordChange } from "./activity.js";
+import { holdEditing, releaseEditing } from "./editing.js";
 import { badRequest, conflict, notFound } from "../lib/errors.js";
 
 /**
@@ -140,6 +141,33 @@ export async function blocksRoutes(app: FastifyInstance): Promise<void> {
       .orderBy(asc(blocks.sortKey));
 
     return { blocks: rows };
+  });
+
+  /**
+   * The editor's claim on a section, taken when it opens and renewed while it
+   * stays open. Answers with the section as stored, so the editor starts from
+   * what is really there rather than from a copy loaded minutes ago.
+   */
+  const holderBody = z.object({ holder: z.string().min(8).max(64) });
+  app.post("/blocks/:id/editing", async (req) => {
+    requireUser(req);
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    const { holder } = holderBody.parse(req.body);
+    const unbroken = holdEditing(id, holder);
+    const [block] = await db.select().from(blocks).where(eq(blocks.id, id)).limit(1);
+    if (!block) {
+      releaseEditing(id, holder);
+      throw notFound("block");
+    }
+    return { block, unbroken };
+  });
+
+  app.delete("/blocks/:id/editing", async (req) => {
+    requireUser(req);
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    const { holder } = holderBody.parse(req.body ?? {});
+    releaseEditing(id, holder);
+    return { ok: true };
   });
 
   app.post("/works/:workId/blocks", async (req, reply) => {
@@ -302,6 +330,7 @@ export async function blocksRoutes(app: FastifyInstance): Promise<void> {
           })
           .nullable()
           .optional(),
+        baseUpdatedAt: z.string().datetime({ offset: true }).optional(),
       })
       .parse(req.body);
 
@@ -347,8 +376,25 @@ export async function blocksRoutes(app: FastifyInstance): Promise<void> {
             .limit(1)
         : [];
 
-    const [updated] = await db.update(blocks).set(patch).where(eq(blocks.id, id)).returning();
-    if (!updated) throw notFound("block");
+    /**
+     * Content made from an older copy would write over whatever arrived since —
+     * a suggestion from a conversation, most likely. Compared to the
+     * millisecond, which is all a browser's copy of the time holds.
+     */
+    const where = body.baseUpdatedAt
+      ? and(
+          eq(blocks.id, id),
+          sql`date_trunc('milliseconds', ${blocks.updatedAt}) = ${body.baseUpdatedAt}::timestamptz`,
+        )
+      : eq(blocks.id, id);
+    const [updated] = await db.update(blocks).set(patch).where(where).returning();
+    if (!updated) {
+      if (body.baseUpdatedAt) {
+        const [exists] = await db.select({ id: blocks.id }).from(blocks).where(eq(blocks.id, id)).limit(1);
+        if (exists) throw conflict("this section changed since it was loaded");
+      }
+      throw notFound("block");
+    }
     if (was) await recordChange(was.workId, was.text, updated.contentText);
     return { block: updated };
   });

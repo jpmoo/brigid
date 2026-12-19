@@ -10,6 +10,7 @@ import {
   trimCommon,
 } from "../src/mcp/prose-ops.js";
 import type { Mode } from "../src/mcp/prose-ops.js";
+import { holdEditing, isBeingEdited, releaseEditing } from "../src/blocks/editing.js";
 
 let passed = 0;
 const check = (name: string, run: () => void) => {
@@ -161,6 +162,52 @@ check("new prose takes emphasis from Markdown, and a stray asterisk stays one", 
 
 check("trimming stops at word edges", () => {
   assert.deepEqual(trimCommon([..."the old grey dog"], [..."the old brown dog"]), { prefix: 8, suffix: 4 });
+});
+
+check("a batch that opens with a new paragraph keeps every later suggestion, curly quotes and all", () => {
+  // The shape of a real section: an empty first paragraph, then prose with
+  // typeset quotes, and a batch whose first change adds a paragraph at the top.
+  const section: ProseDoc = {
+    type: "doc",
+    content: [
+      { type: "paragraph" },
+      { type: "paragraph", content: [text("Every voice has a history. It’s older than we think.")] },
+      { type: "paragraph", content: [text("She said, “Hurt people hurt people.” Then she left.")] },
+      { type: "paragraph", content: [text("After all, what doesn’t kill you makes you stronger.")] },
+    ],
+  } as ProseDoc;
+  const { doc: out } = applyEdits(
+    section,
+    [
+      { find: "Every voice", replace: "A new opening line.\n\nEvery voice" },
+      { find: "It's older", replace: "It is older" },
+      { find: "\"Hurt people hurt people.”", replace: "“Hurt people hurt others.”" },
+      { find: "Then she left.", replace: "Then she left the room." },
+      { find: "After all, what doesn’t", replace: "We say that what doesn’t" },
+      { find: "makes you stronger", replace: "makes you stronger, though it rarely does" },
+    ],
+    suggest(),
+  );
+  assert.equal(suggestionsIn(out).length, 6);
+  assert.equal(extractText(out), extractText(section));
+  const rendered = renderProse(out, true);
+  for (const piece of ["A new opening line.", "It is", "others", "the room", "We say that", "rarely does"]) {
+    assert.ok(rendered.includes(piece), piece);
+  }
+  assert.deepEqual(acceptedDoc(out).content.length, 5);
+});
+
+check("a section open in the editor is claimed until it is let go, or the claim lapses", () => {
+  const block = "00000000-0000-4000-8000-000000000001";
+  assert.equal(isBeingEdited(block), false);
+  assert.equal(holdEditing(block, "tab-one-holder"), false);
+  assert.equal(isBeingEdited(block), true);
+  assert.equal(holdEditing(block, "tab-one-holder"), true);
+  holdEditing(block, "tab-two-holder");
+  releaseEditing(block, "tab-one-holder");
+  assert.equal(isBeingEdited(block), true, "another tab still holds it");
+  releaseEditing(block, "tab-two-holder");
+  assert.equal(isBeingEdited(block), false);
 });
 
 console.log(`\n${passed} passed`);

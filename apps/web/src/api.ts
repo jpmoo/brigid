@@ -526,11 +526,22 @@ export const api = {
       formatId?: string;
       content?: Record<string, unknown> | null;
       options?: BlockOptions | null;
+      /** The stored version this content was made from; refused with 409 if it has moved on. */
+      baseUpdatedAt?: string;
     },
   ) => request<{ block: Block }>(`/blocks/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
   moveBlock: (id: string, parentId: string | null, afterId: string | null) =>
     post<{ block: Block }>(`/blocks/${id}/move`, { parentId, afterId }),
   deleteBlock: (id: string) => request<{ ok: true }>(`/blocks/${id}`, { method: "DELETE" }),
+  holdEditing: (id: string, holder: string) =>
+    post<{ block: Block; unbroken: boolean }>(`/blocks/${id}/editing`, { holder }),
+  releaseEditing: (id: string, holder: string) =>
+    request<{ ok: true }>(`/blocks/${id}/editing`, {
+      method: "DELETE",
+      body: JSON.stringify({ holder }),
+      // Closing the tab is one of the ways a section stops being edited.
+      keepalive: true,
+    }),
 
   getBackups: () =>
     request<{

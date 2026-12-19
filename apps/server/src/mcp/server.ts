@@ -10,6 +10,7 @@ import type { ProseDoc } from "@brigid/shared";
 import { blocks, templates, workLevels, works } from "@brigid/db";
 import { db } from "../db.js";
 import { extractText } from "../blocks/text.js";
+import { isBeingEdited } from "../blocks/editing.js";
 import { allows, resolveKey } from "./keys.js";
 import type { Access, KeyGrant } from "./keys.js";
 import {
@@ -176,6 +177,14 @@ function docOf(section: Section): ProseDoc {
  * few sentences with it.
  */
 async function saveProse(section: Section, doc: ProseDoc): Promise<number> {
+  // The editor saves the whole section from the copy it opened with, so a
+  // change made under it would be written over at its next keystroke — and
+  // reported here as made. Better to say so now than to lose it quietly.
+  if (isBeingEdited(section.id)) {
+    throw new ToolError(
+      `the writer has "${section.label?.trim() || "this section"}" open in Brigid's editor right now, so nothing was changed — the editor's next save would have written over it. Ask them to close the section (Done, or Esc), then send the same changes again.`,
+    );
+  }
   const text = extractText(doc);
   const wordCount = countWords(text);
   const updated = await db
@@ -235,7 +244,8 @@ export function buildMcpServer(grant: KeyGrant): McpServer {
       instructions:
         "Brigid is the writer's manuscript application. Start with list_manuscripts, then get_outline to see the sections and their ids, then read_sections. " +
         "Change prose by quoting the passage to change: suggest_changes proposes edits the writer accepts or rejects in Brigid, edit_sections changes the text outright. " +
-        "Prefer suggestions unless the writer asks for direct edits. The writer's words are theirs: change only what was asked.",
+        "Prefer suggestions unless the writer asks for direct edits. The writer's words are theirs: change only what was asked. " +
+        "A section the writer has open in Brigid's editor can't be changed until they close it; the tool says so when that happens, and nothing was changed.",
     },
   );
 

@@ -453,12 +453,13 @@ export function WorkPage() {
   );
 
   const persistProse = useCallback(
-    async (blockId: string, doc: ProseDoc) => {
+    async (blockId: string, doc: ProseDoc, baseUpdatedAt?: string) => {
       // What this block was worth before the save, so the change can be counted
       // as movement rather than only as a new total.
       const before = currentBlock(blockId)?.wordCount ?? 0;
       const { block } = await api.updateBlock(blockId, {
         content: doc as unknown as Record<string, unknown>,
+        ...(baseUpdatedAt ? { baseUpdatedAt } : {}),
       });
       latest.current.set(blockId, block);
 
@@ -498,6 +499,94 @@ export function WorkPage() {
       }),
     [enqueue, persistProse, currentBlock],
   );
+
+  /**
+   * Change a section that is not open for typing, from the copy as stored.
+   *
+   * The copy held here can be older than the stored one — a conversation may
+   * have added suggestions since it was loaded — and saving a change made to it
+   * would quietly take those with it. So the save names the version it was made
+   * from; if the server has moved on, the section is fetched again and the same
+   * change is made to that instead.
+   */
+  const rewrite = useCallback(
+    async (blockId: string, change: (doc: ProseDoc) => ProseDoc | null) => {
+      for (let attempt = 0; ; attempt += 1) {
+        const block = currentBlock(blockId);
+        if (!block) return null;
+        const doc = docOf(block);
+        const next = change(doc);
+        if (!next || sameDoc(next, doc)) return null;
+        try {
+          return await persistProse(blockId, next, block.updatedAt);
+        } catch (err) {
+          if (attempt > 0 || !(err instanceof ApiError && err.status === 409)) throw err;
+          const { blocks: fresh } = await api.listBlocks(id);
+          const stored = fresh.find((b) => b.id === blockId);
+          if (!stored) return null;
+          latest.current.set(blockId, stored);
+          setBlocks((current) => current.map((b) => (b.id === blockId ? stored : b)));
+        }
+      }
+    },
+    [currentBlock, persistProse, id],
+  );
+
+  /**
+   * The editor's claim on the section it has open.
+   *
+   * The editor saves whole sections from the copy it opened with, so anything
+   * written under it — a conversation's suggestions — would be gone at its next
+   * save. While the claim holds, those writers stay out. Taking it answers with
+   * the section as stored, and the editor waits for that before it opens, so it
+   * never starts from a copy loaded minutes ago.
+   *
+   * A background tab's timers slow down; if the claim lapsed while away, the
+   * section may have changed, and the editor is reopened on what is there now.
+   * By then nothing typed is waiting to be saved — that went within a second.
+   */
+  const [held, setHeld] = useState<{ id: string; generation: number } | null>(null);
+  const editingId = editingProse?.id ?? null;
+  useEffect(() => {
+    if (!editingId) return;
+    const holder = crypto.randomUUID();
+    let closed = false;
+    const open = (refreshed: Block | null) => {
+      if (refreshed) {
+        latest.current.set(editingId, refreshed);
+        setBlocks((current) => current.map((b) => (b.id === editingId ? refreshed : b)));
+      }
+      setHeld((was) => ({ id: editingId, generation: (was?.generation ?? 0) + 1 }));
+    };
+    const take = async (first: boolean) => {
+      try {
+        const { block, unbroken } = await api.holdEditing(editingId, holder);
+        if (closed) return;
+        const changed = currentBlock(editingId)?.updatedAt !== block.updatedAt;
+        if (first) open(changed ? block : null);
+        else if (!unbroken && changed) open(block);
+      } catch {
+        // Unreachable for a moment. Better to let the writer write than to
+        // hold the section shut; the claim is retried on the next beat.
+        if (first && !closed) open(null);
+      }
+    };
+    void take(true);
+    const beat = window.setInterval(() => void take(false), 20_000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void take(false);
+    };
+    window.addEventListener("focus", onVisible);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      closed = true;
+      window.clearInterval(beat);
+      window.removeEventListener("focus", onVisible);
+      document.removeEventListener("visibilitychange", onVisible);
+      void api.releaseEditing(editingId, holder).catch(() => undefined);
+      setHeld(null);
+    };
+  }, [editingId, currentBlock]);
 
   useEffect(() => {
     void load();
@@ -858,7 +947,7 @@ export function WorkPage() {
    * canvas.
    */
   const proseEditor = (layout: ProseLayout, slot?: HTMLElement | null): ReactNode =>
-    editingProse ? (
+    editingProse && held?.id === editingProse.id ? (
       <ProseEditor
         toolbarSlot={slot ?? null}
         layout={layout}
@@ -866,7 +955,7 @@ export function WorkPage() {
         // A fresh editor per block. Reusing one across a switch would
         // leave the outgoing block's debounced save holding the
         // incoming block's text.
-        key={editingProse.id}
+        key={`${editingProse.id}:${held.generation}`}
         blockId={editingProse.id}
         initialSelection={editingProse.selection}
         askAbout={editingProse.askAbout}
@@ -1411,14 +1500,20 @@ export function WorkPage() {
   /** Replace in one section, in its turn on that section's queue. */
   const replaceIn = (blockId: string, which: number | "all", q: string, r: string) =>
     enqueue(blockId, async () => {
-      const block = currentBlock(blockId);
-      if (!block) return null;
-      const before = docOf(block);
-      const { doc: after, replaced, held } = replaceInDoc(before, q, r, smartPunctuationFor(blockId), which);
-      if (held) return { blockId, held: true as const };
-      if (replaced === 0) return null;
-      await persistProse(blockId, after);
-      return { blockId, before, after, replaced };
+      type Outcome = { before: ProseDoc; after: ProseDoc; replaced: number; held: boolean };
+      let outcome: Outcome | null = null;
+      // The last attempt is the one that counts: a retry recomputes from the
+      // stored copy, and that is what was saved.
+      await rewrite(blockId, (before) => {
+        const { doc: after, replaced, held } = replaceInDoc(before, q, r, smartPunctuationFor(blockId), which);
+        outcome = { before, after, replaced, held: held === true };
+        return held === true || replaced === 0 ? null : after;
+      });
+      const done = outcome as Outcome | null;
+      if (!done) return null;
+      if (done.held) return { blockId, held: true as const };
+      if (done.replaced === 0) return null;
+      return { blockId, before: done.before, after: done.after, replaced: done.replaced };
     });
 
   const replaceOne = async () => {
@@ -1528,15 +1623,11 @@ export function WorkPage() {
         editor.dispatchEvent(new CustomEvent("brigid-resolve", { detail: { id, accept } }));
         return;
       }
-      await enqueue(blockId, async () => {
-        const block = currentBlock(blockId);
-        if (!block) return;
-        const doc = docOf(block);
-        const next = id ? resolveSuggestion(doc, id, accept) : resolveAll(doc, accept);
-        if (!sameDoc(next, doc)) await persistProse(blockId, next);
-      });
+      await enqueue(blockId, () =>
+        rewrite(blockId, (doc) => (id ? resolveSuggestion(doc, id, accept) : resolveAll(doc, accept))),
+      );
     },
-    [enqueue, currentBlock, persistProse],
+    [enqueue, rewrite],
   );
 
   /**
@@ -1652,7 +1743,13 @@ export function WorkPage() {
               changedSince += 1;
               return;
             }
-            await persistProse(entry.blockId, entry.before);
+            try {
+              await persistProse(entry.blockId, entry.before, block.updatedAt);
+            } catch (err) {
+              // Changed on the server since: the same answer as changed here.
+              if (!(err instanceof ApiError && err.status === 409)) throw err;
+              changedSince += 1;
+            }
           }),
         ),
       );
@@ -2298,7 +2395,7 @@ export function WorkPage() {
             search={foldForSearch(query.trim())}
             activeMatch={activeMatch}
             speller={spelling.speller}
-            editingId={editingProse?.id ?? null}
+            editingId={editingProse && held?.id === editingProse.id ? editingProse.id : null}
             onEditProse={(blockId, selection, askAbout) => {
               setSelectedId(blockId);
               setEditingProse({ id: blockId, selection, ...(askAbout ? { askAbout } : {}) });
