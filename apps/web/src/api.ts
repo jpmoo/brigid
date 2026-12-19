@@ -314,7 +314,17 @@ export const api = {
     authorLastName?: string | null;
   }) => post<{ work: Work }>("/works", input),
   getWork: (id: string) => request<{ work: Work; levels: WorkLevel[] }>(`/works/${id}`),
-  updateWork: (id: string, patch: { totalWordGoal?: number | null; finished?: boolean }) =>
+  updateWork: (
+    id: string,
+    patch: {
+      title?: string;
+      subtitle?: string | null;
+      authorFirstName?: string | null;
+      authorLastName?: string | null;
+      totalWordGoal?: number | null;
+      finished?: boolean;
+    },
+  ) =>
     request<{ work: Work }>(`/works/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
   archiveWork: (id: string, archived: boolean) =>
     post<{ work: Work }>(`/works/${id}/archive`, { archived }),

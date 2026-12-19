@@ -542,6 +542,20 @@ input::placeholder {
   align-items: baseline;
   gap: 8px;
   min-width: 0;
+  padding: 2px 6px;
+  margin: 0 -6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.work-title:hover,
+.work-title:focus-visible {
+  background: var(--surface-sunken);
 }
 
 .work-title strong {

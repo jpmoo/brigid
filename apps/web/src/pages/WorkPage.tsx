@@ -55,6 +55,7 @@ import { useDialogs } from "../components/Dialogs.js";
 import { SearchBar, findMatches } from "../components/SearchBar.js";
 import type { SearchMatch } from "../components/SearchBar.js";
 import { ThemeToggle } from "../components/ThemeToggle.js";
+import { WorkDetailsModal } from "../components/WorkDetailsModal.js";
 import { useSavedFlash } from "../useSavedFlash.js";
 import { OutlinePanel, kindOf } from "../components/OutlinePanel.js";
 import { ProseEditor, firstLineBox } from "../components/ProseEditor.js";
@@ -134,6 +135,7 @@ export function WorkPage() {
   const dialogs = useDialogs();
 
   const [work, setWork] = useState<Work | null>(null);
+  const [editingDetails, setEditingDetails] = useState(false);
   const [levels, setLevels] = useState<WorkLevel[]>([]);
   const [blocks, setBlocks] = useState<Block[]>([]);
   const [templates, setTemplates] = useState<Template[]>([]);
@@ -1998,10 +2000,26 @@ export function WorkPage() {
           {showPanel ? <X size={17} /> : <PanelLeft size={17} />}
         </button>
         <BrandMark />
-        <div className="work-title">
+        <button
+          className="work-title"
+          type="button"
+          title="Edit title and author"
+          onClick={() => setEditingDetails(true)}
+        >
           <strong>{work.title}</strong>
           {work.subtitle ? <em>{work.subtitle}</em> : null}
-        </div>
+        </button>
+        {editingDetails ? (
+          <WorkDetailsModal
+            work={work}
+            onClose={() => setEditingDetails(false)}
+            onSaved={(updated) => {
+              // The update answers without a word count; keep the one we have.
+              setWork((prev) => (prev ? { ...prev, ...updated, wordCount: prev.wordCount } : updated));
+              setEditingDetails(false);
+            }}
+          />
+        ) : null}
         <div className="spacer" />
 
         <ReviewBar
