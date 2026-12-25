@@ -101,10 +101,13 @@ function inlinesToHtml(inlines: readonly TemplateInline[]): string {
         const fmt = inline.numberFormat
           ? ` data-format="${escapeAttr(inline.numberFormat)}"`
           : "";
-        return `${ZWSP}<span data-var="${escapeAttr(inline.name)}"${fmt} contenteditable="false">${chipLabel(
+        // Marks and all: this HTML is what the next edit is read back from, so
+        // a mark left out here is a mark lost from the template. The guards go
+        // inside, which keeps the caret beside the chip in the chip's own marks.
+        return `${markOpen(inline)}${ZWSP}<span data-var="${escapeAttr(inline.name)}"${fmt} contenteditable="false">${chipLabel(
           inline.name,
           inline.numberFormat,
-        )}</span>${ZWSP}`;
+        )}</span>${ZWSP}${markClose(inline)}`;
       }
       const text = inline.text
         .replace(/&/g, "&amp;")
@@ -359,10 +362,16 @@ export const ChipEditor = forwardRef<ChipEditorHandle, ChipEditorProps>(function
     // Step sideways, discarding the zero-width guards on the way.
     let cursor: Node | null = node;
     while (cursor && cursor !== el) {
-      const sibling: Node | null = dir === -1 ? cursor.previousSibling : cursor.nextSibling;
+      let sibling: Node | null = dir === -1 ? cursor.previousSibling : cursor.nextSibling;
       if (!sibling) {
         cursor = cursor.parentNode;
         continue;
+      }
+      // Into any marks around it: a chip in all caps sits inside a span.
+      while (sibling instanceof HTMLElement && !sibling.dataset.var && !sibling.dataset.tab) {
+        const inner: Node | null = dir === -1 ? sibling.lastChild : sibling.firstChild;
+        if (!inner) break;
+        sibling = inner;
       }
       if (
         sibling.nodeType === Node.TEXT_NODE &&
@@ -451,14 +460,31 @@ export const ChipEditor = forwardRef<ChipEditorHandle, ChipEditorProps>(function
       selection.removeAllRanges();
       selection.addRange(inner);
     } else {
-      const existing = (range.commonAncestorContainer as HTMLElement).parentElement?.closest?.(
+      const common = range.commonAncestorContainer;
+      const existing = (common instanceof HTMLElement ? common : common.parentElement)?.closest(
         `[${attr}]`,
       );
+      // Everything selected may be marked without one span holding all of it:
+      // a chip and the text beside it each carry their own.
+      const marked = (() => {
+        const walker = document.createTreeWalker(range.cloneContents(), NodeFilter.SHOW_TEXT);
+        let any = false;
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if (!(node.textContent ?? "").replace(/\u200B/g, "")) continue;
+          if (!node.parentElement?.closest(`[${attr}]`)) return false;
+          any = true;
+        }
+        return any;
+      })();
       if (existing) {
         // Already marked: unwrap rather than nest a second one.
         const parent = existing.parentNode;
         while (existing.firstChild) parent?.insertBefore(existing.firstChild, existing);
         parent?.removeChild(existing);
+      } else if (marked) {
+        const contents = range.extractContents();
+        for (const span of Array.from(contents.querySelectorAll(`[${attr}]`))) unwrap(span);
+        range.insertNode(contents);
       } else {
         const span = document.createElement("span");
         span.setAttribute(attr, "1");

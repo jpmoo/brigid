@@ -2860,10 +2860,10 @@ mark.hit.active {
   font-size: 14px;
 }
 
-/* The remove button stays out of the way until the row is under the pointer:
-   a wall of trash icons reads as a warning rather than a list. */
+/* Faint rather than hidden: a wall of trash icons reads as a warning, but one
+   that only exists under the pointer reads as no way to remove a word. */
 .dict-list li .btn.ghost {
-  opacity: 0;
+  opacity: 0.5;
   transition: opacity 0.12s;
 }
 

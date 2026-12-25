@@ -63,8 +63,13 @@ export function SpellingPane() {
       danger: true,
     });
     if (!ok) return;
-    await api.deleteDictionaryWord(row.id);
-    setWords((current) => current.filter((w) => w.id !== row.id));
+    setError(null);
+    try {
+      await api.deleteDictionaryWord(row.id);
+      setWords((current) => current.filter((w) => w.id !== row.id));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not remove that word.");
+    }
   }
 
   return (
@@ -90,7 +95,7 @@ export function SpellingPane() {
       <h4 className="tpl-section">Your dictionary</h4>
       <p className="tpl-note">
         Names, places, invented things — anything spelled on purpose. You can also add a
-        word from the underline itself while writing.
+        word from the underline itself while writing. Remove one with the bin beside it.
       </p>
 
       <form className="dict-add" onSubmit={(e) => void add(e)}>
